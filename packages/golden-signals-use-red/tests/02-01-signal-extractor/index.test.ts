@@ -119,6 +119,27 @@ describe('extractSignals — 성공/실패 레이턴시 분리', () => {
 		);
 	});
 
+	it.each([
+		['명시적', req(5_000, 500)],
+		['묵시적', req(5_000, 200, false)],
+	])('느린 %s 실패는 정책적 실패도 세지만 실패 레이턴시에만 남는다', (_, event) => {
+		const s = extractSignals([event], OPTS);
+		retrace(
+			'실패 범주는 겹칠 수 있지만 레이턴시 분류는 배타적이다. ' +
+				'SLO를 넘겼어도 전달에 실패한 요청을 성공 레이턴시에 넣지 않는다.',
+			() => {
+				expect(s.errorCounts).toEqual({
+					explicit: event.status >= 500 ? 1 : 0,
+					implicit: event.status < 400 ? 1 : 0,
+					policy: 1,
+				});
+				expect(s.errorRate).toBe(1);
+				expect(s.successLatencyMs).toEqual([]);
+				expect(s.failureLatencyMs).toEqual([5_000]);
+			},
+		);
+	});
+
 	it('레이턴시 배열은 오름차순으로 정렬되어 나온다 (분위수를 바로 뽑을 수 있게)', () => {
 		const s = extractSignals([req(300), req(10), req(80)], OPTS);
 		expect(s.successLatencyMs).toEqual([10, 80, 300]);
