@@ -175,6 +175,41 @@ describe('diagnoseResample — 관측 공백을 초록으로 처리하지 않는
 		});
 	});
 
+	it.each([
+		{
+			case: '사용률만 관측됐고 35%다',
+			input: { name: 'cpu', utilizationPct: 35, saturation: null, errorsDelta: null },
+			expected: { verdict: 'watch', reasons: ['unobserved'] },
+		},
+		{
+			case: '사용률만 관측됐고 75%다',
+			input: { name: 'cpu', utilizationPct: 75, saturation: null, errorsDelta: null },
+			expected: { verdict: 'watch', reasons: ['utilization-high', 'unobserved'] },
+		},
+		{
+			case: '포화만 관측됐고 대기열이 비었다',
+			input: { name: 'db-pool', utilizationPct: null, saturation: 0, errorsDelta: null },
+			expected: { verdict: 'watch', reasons: ['unobserved'] },
+		},
+		{
+			case: '포화만 관측됐고 대기 요청이 하나 있다',
+			input: { name: 'db-pool', utilizationPct: null, saturation: 1, errorsDelta: null },
+			expected: { verdict: 'problem', reasons: ['saturated', 'unobserved'] },
+		},
+		{
+			case: '오류 증가량만 관측됐고 0이다',
+			input: { name: 'nic', utilizationPct: null, saturation: null, errorsDelta: 0 },
+			expected: { verdict: 'watch', reasons: ['unobserved'] },
+		},
+		{
+			case: '오류 증가량만 관측됐고 2다',
+			input: { name: 'nic', utilizationPct: null, saturation: null, errorsDelta: 2 },
+			expected: { verdict: 'problem', reasons: ['errors-increasing', 'unobserved'] },
+		},
+	])('$case — 관측된 하나의 값으로 판정하고 나머지 둘의 공백을 표시한다', ({ input, expected }) => {
+		expect(diagnoseResource(input)).toEqual({ name: input.name, ...expected });
+	});
+
 	it('모든 값이 미관측이어도 parallel 표시는 관측 공백을 가리지 않는다', () => {
 		const r = diagnoseResource({
 			name: 'nvme',
