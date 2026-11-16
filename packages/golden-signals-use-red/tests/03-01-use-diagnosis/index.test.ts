@@ -154,6 +154,27 @@ describe('diagnoseResample — 관측 공백을 초록으로 처리하지 않는
 		expect(r.reasons).toEqual(['saturated', 'unobserved']);
 	});
 
+	it.each([
+		{
+			case: '사용률을 못 재고 포화와 오류만 정상으로 관측했다',
+			input: { name: 'cpu', utilizationPct: null, saturation: 0, errorsDelta: 0 },
+		},
+		{
+			case: '포화를 못 재고 사용률과 오류만 정상으로 관측했다',
+			input: { name: 'db-pool', utilizationPct: 35, saturation: null, errorsDelta: 0 },
+		},
+		{
+			case: '오류 증가량을 못 재고 사용률과 포화만 정상으로 관측했다',
+			input: { name: 'nic', utilizationPct: 12, saturation: 0, errorsDelta: null },
+		},
+	])('$case → watch와 unobserved 근거를 남긴다', ({ input }) => {
+		expect(diagnoseResource(input)).toEqual({
+			name: input.name,
+			verdict: 'watch',
+			reasons: ['unobserved'],
+		});
+	});
+
 	it('모든 값이 미관측이어도 parallel 표시는 관측 공백을 가리지 않는다', () => {
 		const r = diagnoseResource({
 			name: 'nvme',
@@ -163,6 +184,32 @@ describe('diagnoseResample — 관측 공백을 초록으로 처리하지 않는
 			parallel: true,
 		});
 		expect(r).toEqual({ name: 'nvme', verdict: 'unobserved', reasons: ['unobserved'] });
+	});
+});
+
+describe('diagnoseResource — 여러 신호가 겹치면 가장 높은 심각도를 유지한다', () => {
+	it.each([
+		{
+			case: '사용률이 높아도 포화가 있으면 problem이다',
+			input: sample({ name: 'db-pool', utilizationPct: 85, saturation: 1, errorsDelta: 0 }),
+			reasons: ['saturated', 'utilization-high'],
+		},
+		{
+			case: '오류 증가와 높은 사용률이 함께 있어도 problem이다',
+			input: sample({ name: 'cpu', utilizationPct: 90, saturation: 0, errorsDelta: 2 }),
+			reasons: ['errors-increasing', 'utilization-high'],
+		},
+		{
+			case: '오류·포화·높은 사용률이 모두 있어도 problem이며 근거 순서를 유지한다',
+			input: sample({ name: 'disk', utilizationPct: 95, saturation: 4, errorsDelta: 2 }),
+			reasons: ['errors-increasing', 'saturated', 'utilization-high'],
+		},
+	])('$case', ({ input, reasons }) => {
+		expect(diagnoseResource(input)).toEqual({
+			name: input.name,
+			verdict: 'problem',
+			reasons,
+		});
 	});
 });
 
