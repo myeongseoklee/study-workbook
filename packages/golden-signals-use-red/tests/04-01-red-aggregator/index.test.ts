@@ -35,6 +35,17 @@ describe('percentile — 최근접 순위(nearest-rank) 방식', () => {
 		expect(percentile([42], 0.99)).toBe(42);
 	});
 
+	it('phi가 1이면 마지막 순위, 즉 최댓값이다', () => {
+		expect(percentile([7, 8, 9], 1)).toBe(9);
+	});
+
+	it.each([-0.1, 1.1, Number.NaN, Number.POSITIVE_INFINITY])(
+		'phi=%s는 [0, 1]의 유효한 분위수가 아니므로 null이다',
+		(phi) => {
+			expect(percentile([7, 8, 9], phi)).toBeNull();
+		},
+	);
+
 	it('정렬되지 않은 입력도 받는다', () => {
 		expect(percentile([50, 10, 30], 0.5)).toBe(30);
 	});
@@ -103,6 +114,13 @@ describe('aggregateRed — 서비스별 세 지표', () => {
 	it('스팬이 없으면 빈 배열이다', () => {
 		expect(aggregateRed([], 10)).toEqual([]);
 	});
+
+	it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY])(
+		'windowSec=%s는 유한한 양수가 아니므로 거부한다',
+		(windowSec) => {
+			expect(() => aggregateRed([span('order', 100)], windowSec)).toThrow(RangeError);
+		},
+	);
 });
 
 describe('findMissingServices — 동형성이 깨진 곳을 찾는다', () => {
