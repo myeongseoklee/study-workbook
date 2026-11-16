@@ -17,6 +17,31 @@ function sample(over: Partial<ResourceSample> & { name: string }): ResourceSampl
 }
 
 describe('diagnoseResource — 항목별 판정 규칙이 다르다', () => {
+	it.each([
+		{
+			case: 'CPU가 바빴지만 사용률은 의심선 아래이고 대기·에러가 없다',
+			input: sample({ name: 'cpu', utilizationPct: 68, saturation: 0, errorsDelta: 0 }),
+			expected: { name: 'cpu', verdict: 'ok', reasons: [] },
+		},
+		{
+			case: '스레드 풀이 70%를 넘게 사용됐지만 큐가 비어 있고 에러가 없다',
+			input: sample({ name: 'thread-pool', utilizationPct: 82, saturation: 0, errorsDelta: 0 }),
+			expected: { name: 'thread-pool', verdict: 'watch', reasons: ['utilization-high'] },
+		},
+		{
+			case: '커넥션 풀 사용률은 낮아도 대기 요청이 하나 있다',
+			input: sample({ name: 'db-pool', utilizationPct: 35, saturation: 1, errorsDelta: 0 }),
+			expected: { name: 'db-pool', verdict: 'problem', reasons: ['saturated'] },
+		},
+		{
+			case: '네트워크 사용률은 낮아도 이번 구간에 드롭 오류가 증가했다',
+			input: sample({ name: 'nic', utilizationPct: 12, saturation: 0, errorsDelta: 3 }),
+			expected: { name: 'nic', verdict: 'problem', reasons: ['errors-increasing'] },
+		},
+	])('$case', ({ input, expected }) => {
+		expect(diagnoseResource(input)).toEqual(expected);
+	});
+
 	it('세 값이 모두 정상이면 ok이고 근거가 없다', () => {
 		expect(diagnoseResource(sample({ name: 'cpu' }))).toEqual({
 			name: 'cpu',
