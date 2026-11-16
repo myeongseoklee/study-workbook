@@ -39,6 +39,11 @@ describe('diagnoseResource — 항목별 판정 규칙이 다르다', () => {
 		);
 	});
 
+	it('높은 사용률도 70% 경계 바로 위에서는 watch 근거 하나만 추가한다', () => {
+		const r = diagnoseResource(sample({ name: 'cpu', utilizationPct: 70.1 }));
+		expect(r).toEqual({ name: 'cpu', verdict: 'watch', reasons: ['utilization-high'] });
+	});
+
 	it('포화는 0이 아니면 problem이다 — 사용률과 달리 임계선이 0이다', () => {
 		const r = diagnoseResource(sample({ name: 'db-pool', saturation: 1 }));
 		retrace(
@@ -62,6 +67,12 @@ describe('diagnoseResource — 항목별 판정 규칙이 다르다', () => {
 				expect(r.reasons).toContain('errors-increasing');
 			},
 		);
+	});
+
+	it('에러 증분이 음수면 카운터 초기화·감소로 보고 증가 오류로 판정하지 않는다', () => {
+		const r = diagnoseResource(sample({ name: 'nic', errorsDelta: -4 }));
+		expect(r.verdict).toBe('ok');
+		expect(r.reasons).toEqual([]);
 	});
 
 	it('근거는 해석이 값싼 순서로 정렬된다 — 에러, 포화, 사용률', () => {
@@ -128,6 +139,17 @@ describe('diagnoseResample — 관측 공백을 초록으로 처리하지 않는
 		expect(r.verdict).toBe('problem');
 		expect(r.reasons).toEqual(['saturated', 'unobserved']);
 	});
+
+	it('모든 값이 미관측이어도 parallel 표시는 관측 공백을 가리지 않는다', () => {
+		const r = diagnoseResource({
+			name: 'nvme',
+			utilizationPct: null,
+			saturation: null,
+			errorsDelta: null,
+			parallel: true,
+		});
+		expect(r).toEqual({ name: 'nvme', verdict: 'unobserved', reasons: ['unobserved'] });
+	});
 });
 
 describe('rankBottlenecks — 무엇을 먼저 볼지 순서를 낸다', () => {
@@ -150,5 +172,16 @@ describe('rankBottlenecks — 무엇을 먼저 볼지 순서를 낸다', () => {
 
 	it('빈 목록은 빈 목록을 낸다', () => {
 		expect(rankBottlenecks([])).toEqual([]);
+	});
+
+	it('같은 심각도에서는 입력 순서 대신 이름으로 안정 정렬한다', () => {
+		const out = rankBottlenecks([
+			sample({ name: 'zeta', utilizationPct: 75 }),
+			sample({ name: 'alpha', utilizationPct: 70 }),
+		]);
+		expect(out.map(({ name, verdict }) => [name, verdict])).toEqual([
+			['alpha', 'watch'],
+			['zeta', 'watch'],
+		]);
 	});
 });
