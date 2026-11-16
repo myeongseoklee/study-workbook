@@ -16,6 +16,16 @@ function sample(over: Partial<ResourceSample> & { name: string }): ResourceSampl
 	return { utilizationPct: 10, saturation: 0, errorsDelta: 0, ...over };
 }
 
+/**
+ * 과제의 관측 공백 정책:
+ * - U/S/E가 전부 null이면 판정 불가 상태인 unobserved다.
+ * - 일부만 null이면 관측 공백 자체를 조사 대상으로 삼아 최소 watch다.
+ * - 관측된 값에서 problem 신호가 나오면 공백이 있어도 problem을 유지한다.
+ * - 공백은 장애 증거가 아니므로, 미관측만으로 problem으로 올리지는 않는다.
+ *
+ * 이는 USE 원문의 측정 규칙이 아니라, 공백을 숨기지 않고 문제 신호와 구분하기 위한
+ * 이 과제의 출력 정책이다.
+ */
 describe('diagnoseResource — 관측된 신호로 자원을 판정한다', () => {
 	it.each([
 		{ case: '사용률 68%는 의심선 아래다', utilizationPct: 68, verdict: 'ok', reasons: [] },
@@ -210,17 +220,43 @@ describe('diagnoseResource — 관측 공백은 정상으로 간주하지 않는
 		expect(diagnoseResource(input)).toEqual({ name: input.name, verdict, reasons });
 	});
 
-	it('관측된 신호가 problem이면 미관측 값이 있어도 problem을 유지한다', () => {
+	it.each([
+		{
+			case: '사용률 미관측, 포화 관측',
+			input: { name: 'db-pool', utilizationPct: null, saturation: 2, errorsDelta: 0 },
+			expected: { verdict: 'problem', reasons: ['saturated', 'unobserved'] },
+		},
+		{
+			case: '포화 미관측, 오류 증가 관측',
+			input: { name: 'nic', utilizationPct: 12, saturation: null, errorsDelta: 2 },
+			expected: { verdict: 'problem', reasons: ['errors-increasing', 'unobserved'] },
+		},
+		{
+			case: '오류 미관측, 포화 관측',
+			input: { name: 'mem', utilizationPct: 20, saturation: 2, errorsDelta: null },
+			expected: { verdict: 'problem', reasons: ['saturated', 'unobserved'] },
+		},
+		{
+			case: '사용률과 포화 미관측, 오류 증가 관측',
+			input: { name: 'nic', utilizationPct: null, saturation: null, errorsDelta: 2 },
+			expected: { verdict: 'problem', reasons: ['errors-increasing', 'unobserved'] },
+		},
+		{
+			case: '사용률과 오류 미관측, 포화 관측',
+			input: { name: 'db-pool', utilizationPct: null, saturation: 1, errorsDelta: null },
+			expected: { verdict: 'problem', reasons: ['saturated', 'unobserved'] },
+		},
+		{
+			case: '포화와 오류 미관측, 사용률만 높음',
+			input: { name: 'cpu', utilizationPct: 85, saturation: null, errorsDelta: null },
+			expected: { verdict: 'watch', reasons: ['utilization-high', 'unobserved'] },
+		},
+	])('$case — 공백을 표시하되 관측 신호의 심각도를 보존한다', ({ input, expected }) => {
 		retrace(
-			'모르는 항목은 최소 watch로 올리지만, 관측된 포화나 오류가 문제면 그 심각도를 낮추지 않는다.',
+			'미관측은 장애 증거가 아니다. 다만 관측된 problem 신호는 공백으로 낮추지 않고, ' +
+				'사용률만 높은 경우에는 watch를 유지한다.',
 			() => {
-				expect(
-					diagnoseResource(sample({ name: 'mem', saturation: 2, errorsDelta: null })),
-				).toEqual({
-					name: 'mem',
-					verdict: 'problem',
-					reasons: ['saturated', 'unobserved'],
-				});
+				expect(diagnoseResource(input)).toEqual({ name: input.name, ...expected });
 			},
 		);
 	});
