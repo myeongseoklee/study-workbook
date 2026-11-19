@@ -30,11 +30,14 @@ describe('latencyMultiplier — 1/(1-ρ)', () => {
 		expect(latencyMultiplier(0)).toBe(1);
 	});
 
+	it('포화 바로 아래의 큰 배수도 유한하다', () => {
+		expect(latencyMultiplier(0.9999)).toBeCloseTo(10_000, 5);
+	});
+
 	it('ρ ≥ 1이면 무한이다 — 큐가 발산한다', () => {
 		retrace(
-			'M/M/1의 안정 조건은 λ < μ다. ρ = 1은 "도착과 처리가 같은 속도"인데, 도착이 ' +
-				'무작위라 겹치는 순간이 반드시 오고 그때 쌓인 큐는 절대 비워지지 않는다. ' +
-				'1/(1-1) = 1/0을 그대로 두면 Infinity가 나오는데, 그것이 수학적으로도 맞는 답이다.',
+			'M/M/1의 안정 조건은 λ < μ다. ρ가 1 이상이면 유한한 정상 상태의 평균 응답 시간을 ' +
+				'구할 수 없다. 이 과제는 그 상태를 Infinity로 표현한다.',
 			() => {
 				expect(latencyMultiplier(1)).toBe(Number.POSITIVE_INFINITY);
 				expect(latencyMultiplier(1.2)).toBe(Number.POSITIVE_INFINITY);
@@ -62,6 +65,10 @@ describe('utilizationTarget — 1 - 1/k 역산', () => {
 		}
 	});
 
+	it('허용 배수가 1을 조금 넘으면 작은 양의 목표 사용률을 낸다', () => {
+		expect(utilizationTarget(1.01)).toBeCloseTo(1 / 101, 10);
+	});
+
 	it('허용 배수가 1 이하면 목표 사용률은 0이다', () => {
 		retrace(
 			'"지연이 전혀 늘어나면 안 된다"(k=1)는 요구는 사용률 0에서만 성립한다. ' +
@@ -80,12 +87,21 @@ describe('responseTimeMs — S/(1-ρ)', () => {
 		expect(responseTimeMs(300, 0.8)).toBeCloseTo(1_500, 10);
 	});
 
-	it('같은 사용률에서도 무부하 처리 시간에 따라 타임아웃 안팎이 갈린다', () => {
+	it('무부하와 음수 사용률에서는 순수 처리 시간 그대로다', () => {
+		expect(responseTimeMs(40, 0)).toBe(40);
+		expect(responseTimeMs(40, -0.1)).toBe(40);
+	});
+
+	it('포화 또는 과부하에서는 유한한 평균 응답 시간이 없다', () => {
+		expect(responseTimeMs(40, 1)).toBe(Number.POSITIVE_INFINITY);
+		expect(responseTimeMs(40, 1.2)).toBe(Number.POSITIVE_INFINITY);
+	});
+
+	it('같은 사용률에서도 모델의 평균 응답 시간은 기준보다 낮거나 높을 수 있다', () => {
 		const timeoutMs = 1_000;
 		retrace(
-			'사용률 80%는 두 시스템에 같은 값이지만 결과가 반대다 — p50이 40ms인 서비스에서 ' +
-				'5배는 200ms로 여유롭고, 300ms인 서비스에서 5배는 1.5초로 이미 타임아웃 밖이다. ' +
-				'"CPU 80% 알림"을 조직 표준으로 전부에 적용하면 안 되는 이유가 이것이다.',
+			'같은 80%에서 순수 처리 시간 40ms는 평균 응답 200ms, 300ms는 평균 응답 1.5초가 된다. ' +
+				'이 평균과 1초 기준을 비교할 수 있지만, 개별 요청이 타임아웃에 걸리는 비율은 별도로 관측해야 한다.',
 			() => {
 				expect(responseTimeMs(40, 0.8)).toBeLessThan(timeoutMs);
 				expect(responseTimeMs(300, 0.8)).toBeGreaterThan(timeoutMs);
@@ -114,6 +130,18 @@ describe('capacityFactorFor — 목표까지 필요한 처리 용량 배수', ()
 				expect(capacityFactorFor(0.4, 0.6)).toBe(1);
 			},
 		);
+	});
+
+	it('현재 사용률이 목표와 같으면 증설 배수는 1이다', () => {
+		expect(capacityFactorFor(0.6, 0.6)).toBe(1);
+	});
+
+	it('도착이 계속되는 상황에서 목표 사용률 0에는 유한한 증설 배수가 없다', () => {
+		expect(capacityFactorFor(0.9, 0)).toBe(Number.POSITIVE_INFINITY);
+	});
+
+	it('과부하 상태에서도 실제 사용률을 기준으로 용량을 계산한다', () => {
+		expect(capacityFactorFor(1.2, 0.6)).toBeCloseTo(2, 10);
 	});
 
 	it('포화 근처에서는 배수가 작아도 지연 개선이 크다', () => {
