@@ -1,7 +1,7 @@
 /**
  * 과제 05-01 — 히스토그램 분위수
  *
- * 누적 버킷에서 분위수를 추정하고, 여러 인스턴스의 버킷을 합친다. 모니터링 시스템의
+ * 누적 버킷에서 분위수를 추정하고, 기준 시간 이내 요청 비율을 계산한다. 모니터링 시스템의
  * 레이턴시 계산부에 해당한다 — 02가 만든 레이턴시 표본이 실제 시스템에서는 이 형태로 저장된다.
  *
  * 명세:  tests/05-01-histogram-quantile/index.test.ts ← **먼저 읽어라.** 무엇을 만들지는 거기 있다
@@ -27,7 +27,17 @@ export interface Bucket {
  *   3. 누적 카운트가 `rank`를 처음 넘어서는(또는 같아지는) 버킷을 찾는다
  *   4. 그 버킷 구간 `[lower, upper]` 안에서 균일 분포를 가정해 보간
  *
- * 힌트 1: 구간 건수는 "그 버킷의 누적"이 아니라 "그 버킷의 누적 − 앞 버킷의 누적"이다.
+ * 계산식
+ *   rank = phi × N
+ *   위치 비율 = (rank - countLower) / (countUpper - countLower)
+ *   분위수 추정값 = lower + (upper - lower) × 위치 비율
+ *
+ * lower와 upper는 구간을 나누는 시간(le)이고, countLower와 countUpper는
+ * 각 시간 이하의 누적 건수다. 위치 비율에 시간 구간 폭을 곱하면 더할 시간이 나온다.
+ * 예: (lower, countLower) = (0.5초, 980건), (upper, countUpper) = (1.0초, 995건)
+ *     p99 ≈ 0.5 + (1.0 - 0.5) × ((0.99 × 1000 - 980) / (995 - 980))
+ *         = 0.5 + 0.5 × (10 / 15) ≈ 0.8333초
+ *
  * 힌트 2: 첫 버킷의 `lower`는 앞 버킷이 없다. 무엇으로 잡을지 정해야 한다.
  * 힌트 3: 찾은 버킷이 `+Inf`면 보간할 상한이 없다. 그때 무엇을 낼지 명세에 있다.
  * 힌트 4: `+Inf` 버킷이 없는 입력은 계산하지 않는다 — 왜인지 명세의 힌트를 읽어라.
@@ -42,22 +52,14 @@ export function histogramQuantile(phi: number, buckets: Bucket[]): number | null
 /**
  * "threshold 이내 비율"을 보간 없이 정확히 낸다.
  *
+ * 계산식
+ *   기준 이내 비율 = le가 threshold인 버킷의 count / le가 +Infinity인 버킷의 count
+ *   예: 0.5초 이하 980건 / 전체 1000건 = 0.98 (98%)
+ *
  * 힌트: threshold와 **정확히 같은** 경계가 없으면 값을 내지 않는다. 근처 버킷으로
  *       보간하는 것이 친절해 보이지만, 그 짐작이 SLO 판정에 섞인다.
  */
 export function ratioWithin(threshold: number, buckets: Bucket[]): number | null {
 	// 🎯 TODO: 구현하라
 	throw new Error('TODO: ratioWithin');
-}
-
-/**
- * 여러 인스턴스의 누적 버킷을 하나로 합친다.
- *
- * 힌트: 경계의 합집합을 만들고, 각 경계에서 **각 입력의 그 경계 이하 누적값**을 더한다.
- *       어떤 입력에 그 경계가 없으면 "그 경계보다 작거나 같은 경계 중 가장 큰 것"의
- *       누적값을 쓴다 — 누적 버킷이라 그것이 그 경계 이하의 실제 건수다.
- */
-export function mergeBuckets(sets: Bucket[][]): Bucket[] {
-	// 🎯 TODO: 구현하라
-	throw new Error('TODO: mergeBuckets');
 }

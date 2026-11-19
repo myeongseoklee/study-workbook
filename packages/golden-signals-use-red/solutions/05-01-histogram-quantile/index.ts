@@ -70,37 +70,3 @@ export function ratioWithin(threshold: number, buckets: Bucket[]): number | null
 
 	return exact.count / last.count;
 }
-
-/**
- * 누적 버킷에서 "그 경계 이하 누적값"을 읽는다.
- *
- * 입력에 그 경계가 없을 수 있다. 그때는 **그 경계보다 작거나 같은 경계 중 가장 큰 것**의
- * 누적값이 답이다 — 누적이므로 그 값이 곧 "그 경계 이하의 실제 건수"다. 0으로 채우면
- * 상위 경계에서 관측이 통째로 사라진다.
- */
-function cumulativeAt(sorted: Bucket[], le: number): number {
-	let acc = 0;
-	for (const b of sorted) {
-		if (b.le <= le) acc = b.count;
-		else break;
-	}
-	return acc;
-}
-
-export function mergeBuckets(sets: Bucket[][]): Bucket[] {
-	if (sets.length === 0) return [];
-
-	const boundaries = new Set<number>();
-	for (const set of sets) for (const b of set) boundaries.add(b.le);
-	const sortedBoundaries = [...boundaries].sort((a, b) => a - b);
-
-	const sortedSets = sets.map(sortByLe);
-
-	// 버킷 카운트는 **더할 수 있는 값**이다. 이것이 히스토그램이 인스턴스 간 합산을
-	// 지원하고 Summary가 못 하는 이유다 — 분위수는 분포의 위치라서 더할 수 없지만,
-	// 건수는 그냥 건수다. 그래서 "버킷을 먼저 합치고 분위수를 나중에" 구한다.
-	return sortedBoundaries.map((le) => ({
-		le,
-		count: sortedSets.reduce((sum, set) => sum + cumulativeAt(set, le), 0),
-	}));
-}

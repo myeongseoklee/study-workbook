@@ -11,7 +11,6 @@ import { retrace } from '@study/testkit';
 import { describe, expect, it } from 'vitest';
 import {
 	histogramQuantile,
-	mergeBuckets,
 	ratioWithin,
 } from '../../src/05-01-histogram-quantile';
 import type { Bucket } from '../../src/05-01-histogram-quantile';
@@ -42,6 +41,16 @@ describe('histogramQuantile — 선형 보간', () => {
 				'0 + 0.1 × 500/900 ≈ 0.0556이다. 이전 버킷이 없을 때 lower를 어떻게 잡는지가 함정이다.',
 			() => {
 				expect(histogramQuantile(0.5, DOC_BUCKETS)).toBeCloseTo(0.0556, 4);
+			},
+		);
+	});
+
+	it('두 번째 버킷에 걸린 p95는 첫 버킷을 하한으로 삼는다', () => {
+		retrace(
+			'950번째는 0.1초 이하 900건과 0.5초 이하 980건 사이에 있다. ' +
+				'하한 0.1초와 누적 900건을 써서 0.1 + (0.5 - 0.1) × (950 - 900) / (980 - 900)를 계산한다.',
+			() => {
+				expect(histogramQuantile(0.95, DOC_BUCKETS)).toBeCloseTo(0.35, 10);
 			},
 		);
 	});
@@ -100,6 +109,17 @@ describe('histogramQuantile — 선형 보간', () => {
 		expect(histogramQuantile(0.99, [{ le: Number.POSITIVE_INFINITY, count: 0 }])).toBeNull();
 	});
 
+	it('+Inf 버킷만 있으면 관측이 있어도 분위수를 추정할 수 없다', () => {
+		retrace(
+			'+Inf 버킷의 100건은 전체 요청 수를 알려준다. 유한한 시간 경계가 없으므로 p99는 null이다.',
+			() => {
+				expect(
+					histogramQuantile(0.99, [{ le: Number.POSITIVE_INFINITY, count: 100 }]),
+				).toBeNull();
+			},
+		);
+	});
+
 	it('phi가 [0, 1] 밖이면 null이다', () => {
 		expect(histogramQuantile(-0.1, DOC_BUCKETS)).toBeNull();
 		expect(histogramQuantile(1.5, DOC_BUCKETS)).toBeNull();
@@ -122,6 +142,32 @@ describe('ratioWithin — 보간하지 않는 정확한 비율', () => {
 		);
 	});
 
+	it('기준과 같은 경계가 있어도 +Inf가 없으면 전체 건수를 알 수 없다', () => {
+		expect(ratioWithin(0.5, [
+			{ le: 0.5, count: 3 },
+			{ le: 1.0, count: 5 },
+		])).toBeNull();
+	});
+
+	it('버킷이 비어 있으면 비율을 구할 수 없다', () => {
+		expect(ratioWithin(0.5, [])).toBeNull();
+	});
+
+	it('입력이 섞여 있어도 +Inf의 누적 건수를 분모로 쓴다', () => {
+		expect(ratioWithin(0.5, [
+			{ le: Number.POSITIVE_INFINITY, count: 10 },
+			{ le: 0.5, count: 3 },
+			{ le: 1.0, count: 8 },
+		])).toBe(0.3);
+	});
+
+	it('전체 요청이 있어도 기준 이내 요청이 한 건도 없으면 비율은 0이다', () => {
+		expect(ratioWithin(0.5, [
+			{ le: 0.5, count: 0 },
+			{ le: Number.POSITIVE_INFINITY, count: 4 },
+		])).toBe(0);
+	});
+
 	it('관측이 없으면 null이다', () => {
 		expect(
 			ratioWithin(0.5, [
@@ -129,65 +175,5 @@ describe('ratioWithin — 보간하지 않는 정확한 비율', () => {
 				{ le: Number.POSITIVE_INFINITY, count: 0 },
 			]),
 		).toBeNull();
-	});
-});
-
-describe('mergeBuckets — 인스턴스 간 합산은 버킷에서만 가능하다', () => {
-	it('같은 경계의 카운트를 더하고, 없는 경계는 만들어 채운다', () => {
-		const a: Bucket[] = [
-			{ le: 0.1, count: 10 },
-			{ le: 1.0, count: 20 },
-			{ le: Number.POSITIVE_INFINITY, count: 20 },
-		];
-		const b: Bucket[] = [
-			{ le: 1.0, count: 5 },
-			{ le: Number.POSITIVE_INFINITY, count: 8 },
-		];
-		retrace(
-			'b에는 le=0.1이 없다. 누적 버킷에서 "없는 경계"는 0이 아니라 **더 작은 경계의 값**을 ' +
-				'물려받아야 한다 — 여기서는 b에 0.1 이하 관측이 없으므로 0이 맞지만, 순서가 ' +
-				'반대인 경우(a에 없고 b에 있는 상위 경계)를 같은 규칙으로 처리하는지 확인하라.',
-			() => {
-				expect(mergeBuckets([a, b])).toEqual([
-					{ le: 0.1, count: 10 },
-					{ le: 1.0, count: 25 },
-					{ le: Number.POSITIVE_INFINITY, count: 28 },
-				]);
-			},
-		);
-	});
-
-	it('합친 버킷의 p99는 개별 p99의 평균과 다르다', () => {
-		// A: 빠른 인스턴스에 트래픽 대부분 / B: 느린 인스턴스에 소량
-		const fast: Bucket[] = [
-			{ le: 0.1, count: 9_900 },
-			{ le: 1.0, count: 10_000 },
-			{ le: Number.POSITIVE_INFINITY, count: 10_000 },
-		];
-		const slow: Bucket[] = [
-			{ le: 0.1, count: 0 },
-			{ le: 1.0, count: 10 },
-			{ le: Number.POSITIVE_INFINITY, count: 10 },
-		];
-		const merged = mergeBuckets([fast, slow]);
-		const trueP99 = histogramQuantile(0.99, merged);
-		const fastP99 = histogramQuantile(0.99, fast) ?? 0;
-		const slowP99 = histogramQuantile(0.99, slow) ?? 0;
-		const avgOfP99 = (fastP99 + slowP99) / 2;
-
-		retrace(
-			'느린 인스턴스의 요청은 전체의 0.1%뿐이므로 전체 p99는 빠른 쪽에 거의 붙는다. ' +
-				'그런데 avg(p99)는 두 값의 중간을 낸다 — 트래픽 배분을 모르는 연산이라 그렇다. ' +
-				'이것이 avg(p99)를 쓰면 안 되는 이유이고, 틀린 것이 그래프상 보이지 않는 이유다.',
-			() => {
-				expect(trueP99).not.toBeNull();
-				expect(trueP99 ?? 0).toBeLessThan(0.2);
-				expect(avgOfP99).toBeGreaterThan(0.4);
-			},
-		);
-	});
-
-	it('빈 입력은 빈 배열이다', () => {
-		expect(mergeBuckets([])).toEqual([]);
 	});
 });
