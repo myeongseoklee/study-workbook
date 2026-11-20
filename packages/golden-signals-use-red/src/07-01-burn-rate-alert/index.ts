@@ -10,7 +10,7 @@
  */
 
 // 비율은 0~1로 전달한다. SLO 99.9%는 0.999, 에러율 1%는 0.01이다.
-// 창은 지금부터 거슬러 본 관측 구간이다. 이 함수들은 이미 집계된 에러율을 받는다.
+// window는 최근 5분이나 최근 1시간처럼 에러율을 집계한 구간을 뜻한다.
 
 export interface AlertRule {
 	name: string;
@@ -21,9 +21,9 @@ export interface AlertRule {
 }
 
 export interface WindowMeasurement {
-	/** 긴 창에서 관측된 에러율. */
+	/** 긴 집계 구간에서 관측된 에러율. */
 	longErrorRate: number;
-	/** 짧은 창에서 관측된 에러율. */
+	/** 짧은 집계 구간에서 관측된 에러율. */
 	shortErrorRate: number;
 }
 
@@ -31,7 +31,7 @@ export interface WindowMeasurement {
  * 99.9% SLO에 권장되는 세 규칙.
  *
  * 🎯 TODO: 문서의 표를 그대로 채워라. 이름은 `fast-burn` · `medium-burn` · `slow-burn`이고
- *          순서는 급한 것부터다. 짧은 창은 시간 단위로 적는다(5분 = 5/60).
+ *          순서는 급한 것부터다. 짧은 집계 구간은 시간 단위로 적는다(5분 = 5/60).
  */
 export const STANDARD_RULES: AlertRule[] = [];
 
@@ -66,9 +66,9 @@ export function timeToExhaustionHours(burn: number, periodDays: number): number 
 }
 
 /**
- * 규칙별로 두 창을 평가해 발화한 규칙 이름을 낸다.
+ * 규칙별로 두 집계 구간을 평가해 발화한 규칙 이름을 낸다.
  *
- * 힌트 1: 두 창이 **모두** 임계 이상일 때만 발화한다. 짧은 창이 왜 필요한지 명세에 있다.
+ * 힌트 1: 두 집계 구간이 **모두** 임계 이상일 때만 발화한다. 짧은 집계 구간이 왜 필요한지 명세에 있다.
  * 힌트 2: 측정값이 없는 규칙의 처리가 명세에 못 박혀 있다.
  * 힌트 3: 반환 순서에 규칙이 있다.
  */

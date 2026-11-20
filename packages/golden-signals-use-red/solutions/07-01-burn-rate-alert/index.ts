@@ -1,7 +1,7 @@
 /**
  * 과제 07-01의 참고 구현.
  *
- * 📍 되짚기: docs/07-slo-and-error-budget.md § 소진율, § 다중 창·다중 소진율 알림
+ * 📍 되짚기: docs/07-slo-and-error-budget.md § 소진율, § 두 집계 구간을 함께 보는 소진율 알림
  *           / docs/90-must-memorize.md 카드 14·15
  */
 
