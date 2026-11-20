@@ -17,7 +17,7 @@ import {
 	evaluateAlerts,
 	timeToExhaustionHours,
 } from '../../src/07-01-burn-rate-alert';
-import type { WindowMeasurement } from '../../src/07-01-burn-rate-alert';
+import type { AlertRule, WindowMeasurement } from '../../src/07-01-burn-rate-alert';
 
 describe('errorBudget · budgetMinutes', () => {
 	it('예산은 1 - SLO다', () => {
@@ -43,6 +43,12 @@ describe('burnRate · timeToExhaustionHours', () => {
 		expect(burnRate(1, 0.999)).toBeCloseTo(1000, 10);
 	});
 
+	it('허용 실패율이 0이면 실패가 있을 때만 소진율이 무한이다', () => {
+		expect(errorBudget(1)).toBe(0);
+		expect(burnRate(0, 1)).toBe(0);
+		expect(burnRate(0.01, 1)).toBe(Number.POSITIVE_INFINITY);
+	});
+
 	it('워크북 표를 재현한다 — 소진율 1이면 30일, 10이면 3일, 1000이면 43.2분', () => {
 		retrace(
 			'고갈 시간 = 기간 / 소진율이다. 소진율 1이 "기간이 끝나는 순간 정확히 다 쓴다"를 ' +
@@ -57,6 +63,7 @@ describe('burnRate · timeToExhaustionHours', () => {
 
 	it('소진율이 0 이하면 예산은 고갈되지 않는다', () => {
 		expect(timeToExhaustionHours(0, 30)).toBe(Number.POSITIVE_INFINITY);
+		expect(timeToExhaustionHours(-1, 30)).toBe(Number.POSITIVE_INFINITY);
 	});
 });
 
@@ -134,9 +141,7 @@ describe('evaluateAlerts — 두 창이 모두 참일 때만 발화', () => {
 
 	it('긴 창만 넘고 짧은 창이 식었으면 발화하지 않는다 — 복구된 장애다', () => {
 		retrace(
-			'짧은 창의 역할은 "지금도 타는 중인가"다. 이 게이트가 없으면 5분 만에 복구된 ' +
-				'장애의 알림이 긴 창 길이만큼(55분 더) 계속 울리고, 사람은 "고쳤는데 왜 아직 ' +
-				'빨간가"를 의심하며 시간을 쓴다.',
+			'긴 창에 과거 실패가 남아 있어도, 최근 에러율이 임계 미만이면 이 규칙은 발화하지 않는다.',
 			() => {
 				expect(evaluateAlerts(SLO, { 'fast-burn': m(20, 0.5) }, STANDARD_RULES)).toEqual([]);
 			},
@@ -176,14 +181,32 @@ describe('evaluateAlerts — 두 창이 모두 참일 때만 발화', () => {
 		);
 	});
 
-	it('완전 장애에서 fast-burn이 즉시 걸린다 — 43분 예산을 지키는 유일한 경로', () => {
-		const measured = { 'fast-burn': { longErrorRate: 1, shortErrorRate: 1 } };
-		retrace(
-			'에러율 100%면 소진율 1000이다. 30분 창 임계값 알림은 43분 예산의 70%를 감지에 ' +
-				'쓰지만, 5분 짧은 창은 그 전에 걸린다.',
-			() => {
-				expect(evaluateAlerts(SLO, measured, STANDARD_RULES)).toContain('fast-burn');
-			},
-		);
+	it('입력 순서나 임계값보다 심각도가 먼저이고, 같은 심각도는 임계값 내림차순이다', () => {
+		const rule = (name: string, severity: AlertRule['severity'], burnRateThreshold: number): AlertRule => ({
+			name, severity, burnRateThreshold, longWindowHours: 1, shortWindowHours: 0.5,
+		});
+		const rules = [
+			rule('ticket-high', 'ticket', 30),
+			rule('page-low', 'page', 2),
+			rule('no-data', 'page', 10),
+			rule('page-high', 'page', 6),
+		];
+		const measured = {
+			'ticket-high': m(40, 40),
+			'page-low': m(40, 40),
+			'page-high': m(40, 40),
+			'no-rule': m(40, 40),
+		};
+		expect(evaluateAlerts(SLO, measured, rules)).toEqual(['page-high', 'page-low', 'ticket-high']);
+	});
+
+	it('측정값이 있어도 전달한 규칙이 없으면 발화하지 않는다', () => {
+		expect(evaluateAlerts(SLO, { 'fast-burn': m(20, 20) }, [])).toEqual([]);
+	});
+
+	it('두 창의 관측 에러율이 100%이면 fast-burn 조건을 충족한다', () => {
+		expect(
+			evaluateAlerts(SLO, { 'fast-burn': { longErrorRate: 1, shortErrorRate: 1 } }, STANDARD_RULES),
+		).toContain('fast-burn');
 	});
 });

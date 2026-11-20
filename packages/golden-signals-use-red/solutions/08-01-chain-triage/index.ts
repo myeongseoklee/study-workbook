@@ -1,7 +1,7 @@
 /**
  * 과제 08-01의 참고 구현.
  *
- * 📍 되짚기: docs/02-golden-signals.md § 인과 사슬 / docs/08-composing-the-three.md § 읽는 규칙
+ * 📍 되짚기: docs/02-golden-signals.md § 인과 사슬 / docs/08-composing-the-three.md § 과제 08-01의 기준선과 첫 이탈
  *           / docs/90-must-memorize.md 카드 16
  */
 

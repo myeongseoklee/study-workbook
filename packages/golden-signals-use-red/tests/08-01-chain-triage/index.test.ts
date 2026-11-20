@@ -76,6 +76,15 @@ describe('detectFirstMove — 기준선 대비 첫 이탈 시점', () => {
 		expect(detectFirstMove(s, 4, 3)).toBeNull();
 	});
 
+	it('평탄하지 않은 기준선에서도 임계와 같은 값은 건너뛰고 첫 초과 인덱스를 낸다', () => {
+		expect(detectFirstMove([8, 12, 14, 15, 100], 2, 2)).toBe(3);
+	});
+
+	it('기준 표본이 없거나 기준선 뒤에 관측이 없으면 판정할 수 없다', () => {
+		expect(detectFirstMove([10, 20], 0, 3)).toBeNull();
+		expect(detectFirstMove([10, 20], 2, 3)).toBeNull();
+	});
+
 	it('기준선이 시계열보다 길면 null이다', () => {
 		expect(detectFirstMove([1, 2], 5, 3)).toBeNull();
 	});
@@ -112,7 +121,7 @@ describe('triage — 처음 움직인 신호가 원인 방향이다', () => {
 		);
 	});
 
-	it('Traffic·Saturation 정상인데 Latency가 오르면 우리 자원 밖이다', () => {
+	it('Latency가 먼저 오르면 요청 경로와 의존 대상을 우선 확인한다', () => {
 		const s = flat({
 			latencyP99: series(12, 200, 6, 2_500),
 			errorRate: series(12, 0.001, 8, 0.2),
@@ -162,6 +171,22 @@ describe('triage — 처음 움직인 신호가 원인 방향이다', () => {
 				expect(triage(s).firstMoved).toBe('traffic');
 			},
 		);
+	});
+
+	it('사슬 순서는 동점에만 쓴다 — 뒤쪽 신호라도 실제로 먼저 움직였으면 우선한다', () => {
+		const s = flat({ traffic: series(12, 100, 9, 900), errorRate: series(12, 0.001, 7, 0.3) });
+		expect(triage(s)).toEqual({
+			origin: 'off-chain',
+			firstMoved: 'errors',
+			movedAtIndex: 7,
+			action: 'check-deploy-and-locks',
+		});
+	});
+
+	it('기준 표본 수를 바꾸면 같은 관측이 기준선에 포함될 수 있다', () => {
+		const s = flat({ traffic: [100, 100, 150, 150] });
+		expect(triage(s, { baselineCount: 2, sigma: 3 }).movedAtIndex).toBe(2);
+		expect(triage(s, { baselineCount: 4, sigma: 3 }).origin).toBe('none');
 	});
 
 	it('임계 배수를 올리면 같은 데이터에서 감지가 사라진다 — 파라미터가 판정을 바꾼다', () => {

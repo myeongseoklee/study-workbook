@@ -60,9 +60,8 @@ export function budgetMinutes(slo: number, periodDays: number): number {
 
 export function burnRate(errorRate: number, slo: number): number {
 	const allowed = errorBudget(slo);
-	// SLO가 100%면 허용 에러율이 0이고 소진율이 정의되지 않는다. 에러가 하나라도 있으면
-	// 즉시 무한이라는 것이 그 상태의 정직한 표현이다 — 그리고 그것이 SLO 100%를
-	// 잡으면 안 되는 이유이기도 하다.
+	// SLO가 100%면 허용 에러율이 0이고 소진율이 정의되지 않는다. 이 과제는 에러율이 양수면 Infinity,
+	// 에러가 없으면 0을 반환한다.
 	if (allowed <= 0) return errorRate > 0 ? Number.POSITIVE_INFINITY : 0;
 	return errorRate / allowed;
 }
